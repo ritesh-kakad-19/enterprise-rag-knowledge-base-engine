@@ -44,6 +44,18 @@ const envSchema = z.object({
   .max(3072)
   .default(768),
 
+  SEMANTIC_SEARCH_TOP_K: z.coerce
+  .number()
+  .int()
+  .min(1)
+  .default(5),
+
+SEMANTIC_SEARCH_MAX_TOP_K: z.coerce
+  .number()
+  .int()
+  .min(1)
+  .default(20),
+
 }).refine(
   (config) => config.CHUNK_OVERLAP_CHARS < config.CHUNK_SIZE_CHARS,
   {
