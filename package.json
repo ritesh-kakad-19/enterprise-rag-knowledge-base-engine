@@ -20,7 +20,8 @@
     "test:document-embedding": "tsx src/scripts/test-document-embedding.ts",
     "test:vector-utils": "tsx src/scripts/test-vector-utils.ts",
     "test:document-storage": "tsx src/scripts/test-document-storage.ts",
-    "test:semantic-search": "tsx src/scripts/test-semantic-search.ts"
+    "test:semantic-search": "tsx src/scripts/test-semantic-search.ts",
+    "test:query-embedding": "tsx src/scripts/test-query-embedding.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
