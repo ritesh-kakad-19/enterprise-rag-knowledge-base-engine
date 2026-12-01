@@ -24,7 +24,8 @@
     "test:query-embedding": "tsx src/scripts/test-query-embedding.ts",
     "test:rag-prompt": "tsx src/scripts/test-rag-prompt.ts",
     "test:rag-generation": "tsx src/scripts/test-rag-generation.ts",
-    "test:rag-citation": "tsx src/scripts/test-rag-citation.ts"
+    "test:rag-citation": "tsx src/scripts/test-rag-citation.ts",
+    "test:rag-pipeline": "tsx src/scripts/test-rag-pipeline.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
