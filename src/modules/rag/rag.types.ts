@@ -92,3 +92,19 @@ export interface RagContext {
    */
   sources: RagSource[];
 }
+
+
+/**
+ * Prompt prepared for the LLM.
+ */
+export interface RagPrompt {
+  /**
+   * Instructions that define how the LLM should behave.
+   */
+  systemInstruction: string;
+
+  /**
+   * User question and retrieved context.
+   */
+  userPrompt: string;
+}
