@@ -22,7 +22,8 @@
     "test:document-storage": "tsx src/scripts/test-document-storage.ts",
     "test:semantic-search": "tsx src/scripts/test-semantic-search.ts",
     "test:query-embedding": "tsx src/scripts/test-query-embedding.ts",
-    "test:rag-prompt": "tsx src/scripts/test-rag-prompt.ts"
+    "test:rag-prompt": "tsx src/scripts/test-rag-prompt.ts",
+    "test:rag-generation": "tsx src/scripts/test-rag-generation.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
