@@ -50,11 +50,24 @@ const envSchema = z.object({
   .min(1)
   .default(5),
 
-SEMANTIC_SEARCH_MAX_TOP_K: z.coerce
+  SEMANTIC_SEARCH_MAX_TOP_K: z.coerce
   .number()
   .int()
   .min(1)
   .default(20),
+
+
+  // redis configurations
+  REDIS_HOST: z.string().min(1).default("127.0.0.1"),
+
+  REDIS_PORT: z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(65535)
+  .default(6379),
+
+  REDIS_PASSWORD: z.string().min(1),
 
 }).refine(
   (config) => config.CHUNK_OVERLAP_CHARS < config.CHUNK_SIZE_CHARS,

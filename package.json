@@ -25,14 +25,17 @@
     "test:rag-prompt": "tsx src/scripts/test-rag-prompt.ts",
     "test:rag-generation": "tsx src/scripts/test-rag-generation.ts",
     "test:rag-citation": "tsx src/scripts/test-rag-citation.ts",
-    "test:rag-pipeline": "tsx src/scripts/test-rag-pipeline.ts"
+    "test:rag-pipeline": "tsx src/scripts/test-rag-pipeline.ts",
+    "test:redis": "tsx src/scripts/test-redis.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
     "bcryptjs": "^3.0.3",
+    "bullmq": "^6.7.11",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "file-type": "^22.3.0",
+    "ioredis": "^6.1.1",
     "jsonwebtoken": "^9.0.3",
     "mammoth": "^1.13.0",
     "multer": "^2.5.0",
