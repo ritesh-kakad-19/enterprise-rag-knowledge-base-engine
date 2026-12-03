@@ -27,7 +27,8 @@
     "test:rag-citation": "tsx src/scripts/test-rag-citation.ts",
     "test:rag-pipeline": "tsx src/scripts/test-rag-pipeline.ts",
     "test:redis": "tsx src/scripts/test-redis.ts",
-    "test:document-queue": "tsx src/scripts/test-document-queue.ts"
+    "test:document-queue": "tsx src/scripts/test-document-queue.ts",
+    "worker:documents": "tsx src/workers/document-processing.worker.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
