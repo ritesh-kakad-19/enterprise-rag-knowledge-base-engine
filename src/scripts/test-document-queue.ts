@@ -1,27 +1,31 @@
-import { randomUUID } from "node:crypto";
-
 import redisConnection from "../config/redis.js";
-
-import {
-  documentProcessingQueue,
-} from "../modules/queue/document-processing.queue.js";
-
+import { documentProcessingQueue } from "../modules/queue/document-processing.queue.js";
 import logger from "../utils/logger.js";
 
 async function testDocumentQueue(): Promise<void> {
   try {
     logger.info("Testing document processing queue...");
 
-    // Create sample job data.
-    const jobData = {
-      documentId: randomUUID(),
-      userId: randomUUID(),
-    };
+    // Get the existing document ID from command-line arguments.
+    const documentId = process.argv[2];
 
-    // Add a job to BullMQ.
+    if (!documentId) {
+      throw new Error(
+        "Please provide an existing document ID.",
+      );
+    }
+
+    // User ID is not used by the worker yet.
+    // It will be used for ownership validation in a later part.
+    const userId = "cb943397-5744-4545-af04-f98c334db72c";
+
+    // Add a document processing job.
     const job = await documentProcessingQueue.add(
       "process-document",
-      jobData,
+      {
+        documentId,
+        userId,
+      },
     );
 
     logger.info(
@@ -33,38 +37,55 @@ async function testDocumentQueue(): Promise<void> {
       "Document processing job added",
     );
 
-    // Retrieve the job from the queue.
-    const retrievedJob =
-      await documentProcessingQueue.getJob(job.id!);
+    // Wait for the worker to process the job.
+    const timeoutMs = 30000;
+    const startTime = Date.now();
 
-    if (!retrievedJob) {
-      throw new Error("Job was not found in the queue");
-    }
+    let jobState = await job.getState();
 
-    // Verify job data.
-    if (
-      retrievedJob.data.documentId !== jobData.documentId ||
-      retrievedJob.data.userId !== jobData.userId
+    while (
+      jobState !== "completed" &&
+      jobState !== "failed" &&
+      Date.now() - startTime < timeoutMs
     ) {
-      throw new Error("Retrieved job data does not match");
-    }
+      await new Promise((resolve) => setTimeout(resolve, 500));
 
-    // Check the job state.
-    const jobState = await retrievedJob.getState();
+      jobState = await job.getState();
+    }
 
     logger.info(
       {
-        jobId: retrievedJob.id,
+        jobId: job.id,
         state: jobState,
       },
-      "Retrieved job successfully",
+      "Final document processing job state",
     );
 
-    // if (jobState !== "waiting") {
-    //   throw new Error(
-    //     `Expected waiting state, received ${jobState}`,
-    //   );
-    // }
+    if (jobState !== "completed") {
+      throw new Error(
+        `Expected completed state, received ${jobState}`,
+      );
+    }
+
+    // Fetch the latest job information from Redis.
+    const completedJob = await documentProcessingQueue.getJob(job.id!);
+
+    if (!completedJob) {
+      throw new Error("Completed job could not be retrieved from Redis.");
+    }
+
+    // Read the worker's returned result.
+    const result = completedJob.returnvalue;
+
+
+    logger.info(
+      { result },
+      "Worker result retrieved successfully",
+    );
+
+    if (!result || result.status !== "metadata-retrieved") {
+      throw new Error("Unexpected worker result");
+    }
 
     logger.info("Document processing queue test passed");
   } catch (error) {
@@ -75,7 +96,6 @@ async function testDocumentQueue(): Promise<void> {
 
     process.exitCode = 1;
   } finally {
-    // Close BullMQ queue and Redis connection.
     await documentProcessingQueue.close();
     await redisConnection.quit();
   }

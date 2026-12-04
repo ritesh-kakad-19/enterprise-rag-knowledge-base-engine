@@ -28,7 +28,8 @@
     "test:rag-pipeline": "tsx src/scripts/test-rag-pipeline.ts",
     "test:redis": "tsx src/scripts/test-redis.ts",
     "test:document-queue": "tsx src/scripts/test-document-queue.ts",
-    "worker:documents": "tsx src/workers/document-processing.worker.ts"
+    "worker:documents": "tsx src/workers/document-processing.worker.ts",
+    "test:document-repository": "tsx src/scripts/test-document-repository.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

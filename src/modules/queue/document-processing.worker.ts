@@ -11,6 +11,10 @@ import type {
   DocumentProcessingJobData,
 } from "./queue.types.js";
 
+import {
+  getDocumentById,
+} from "../documents/document.repository.js";
+
 // Create a worker that listens to the document processing queue.
 export const documentProcessingWorker =
   new Worker<DocumentProcessingJobData>(
@@ -18,20 +22,43 @@ export const documentProcessingWorker =
 
     // This function executes whenever a new job is received.
     async (job) => {
+      const { documentId, userId } = job.data;
       logger.info(
         {
           jobId: job.id,
-          documentId: job.data.documentId,
-          userId: job.data.userId,
+          documentId,
+          userId,
         },
         "Processing document job",
       );
 
-      // Temporary processing logic for Step 12.4.
-      // The actual document pipeline will be connected in the next step.
+      // Step 1: Retrieve document metadata from PostgreSQL.
+      const document = await getDocumentById(documentId);
+
+      // Stop processing if the document does not exist.
+      if (!document) {
+        throw new Error(
+          `Document not found in database: ${documentId}`,
+        );
+      }
+
+      logger.info(
+        {
+          jobId: job.id,
+          documentId: document.id,
+          originalFilename: document.original_filename,
+          storedFilename: document.stored_filename,
+          mimeType: document.mime_type,
+        },
+        "Document metadata retrieved successfully",
+      );
+
+      // Temporary return value for Step 12.5.2.
+      // Actual document processing will be integrated in later parts.
       return {
-        status: "received",
-        documentId: job.data.documentId,
+        status: "metadata-retrieved",
+        documentId: document.id,
+        originalFilename: document.original_filename,
       };
     },
 
@@ -44,9 +71,11 @@ export const documentProcessingWorker =
   );
 
 // Log when the worker is ready.
-void documentProcessingWorker.waitUntilReady().then(() => {
+void documentProcessingWorker.waitUntilReady()
+.then(() => {
   logger.info("Document processing worker is ready");
-}).catch((error: unknown) => {
+})
+.catch((error: unknown) => {
   logger.error(
     { err: error },
     "Failed to initialize document processing worker",
