@@ -17,6 +17,8 @@ import {
 
 import { extractDocumentText } from "../documents/extraction/document-extraction.service.js";
 
+import { chunkDocumentText } from "../documents/chunking/chunking.service.js";
+
 // Create a worker that listens to the document processing queue.
 export const documentProcessingWorker =
   new Worker<DocumentProcessingJobData>(
@@ -66,27 +68,40 @@ export const documentProcessingWorker =
       // Step 3: Extract and clean document text.
       const extractionResult = await extractDocumentText(extractionInput);
 
-      // Step 4: Log extraction details.
+
+      // Step 4: Split extracted text into smaller chunks.
+      const chunks = chunkDocumentText(
+        extractionResult.text,
+        document.id,
+      );
+
+      // Step 5: Validate the chunking result.
+      if (chunks.length === 0) {
+        throw new Error(
+          `No chunks generated for document: ${document.id}`,
+        );
+      }
+
+      // Step 6: Log chunking details.
       logger.info(
         {
           jobId: job.id,
           documentId: document.id,
-          documentType: extractionResult.documentType,
-          characterCount: extractionResult.text.length,
-          pageCount: extractionResult.pageCount,
+          totalChunks: chunks.length,
+          chunkSize: chunks.map((chunk) => chunk.characterCount),
+          firstChunkPreview: chunks[0]?.text.slice(0, 100),
         },
-        "Document text extracted successfully",
+        "Document chunking completed successfully",
       );
 
-
-
-      // Step 5: Return the result to BullMQ.
+      // Step 7: Return the processing result.
       return {
-        status: "text-extracted",
+        status: "chunked",
         documentId: document.id,
         documentType: extractionResult.documentType,
         characterCount: extractionResult.text.length,
         pageCount: extractionResult.pageCount,
+        chunkCount: chunks.length,
       };
     },
 

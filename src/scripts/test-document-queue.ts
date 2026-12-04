@@ -83,17 +83,21 @@ async function testDocumentQueue(): Promise<void> {
       "Worker result retrieved successfully",
     );
 
-    if (!result || result.status !== "text-extracted") {
-      throw new Error("Document text extraction failed.");
+    if (!result || result.status !== "chunked") {
+      throw new Error("Document chunking failed.");
     }
 
-    if (result.characterCount <= 0) {
-      throw new Error("Extracted document text is empty.");
+    if (result.chunkCount <= 0) {
+      throw new Error("No document chunks were generated.");
     }
 
     logger.info(
-      { result },
-      "Document text extraction result verified",
+      {
+        documentId: result.documentId,
+        characterCount: result.characterCount,
+        chunkCount: result.chunkCount,
+      },
+      "Document chunking result verified",
     );
 
     logger.info("Document processing queue test passed");
