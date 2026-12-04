@@ -15,6 +15,8 @@ import {
   getDocumentById,
 } from "../documents/document.repository.js";
 
+import { extractDocumentText } from "../documents/extraction/document-extraction.service.js";
+
 // Create a worker that listens to the document processing queue.
 export const documentProcessingWorker =
   new Worker<DocumentProcessingJobData>(
@@ -53,18 +55,43 @@ export const documentProcessingWorker =
         "Document metadata retrieved successfully",
       );
 
-      // Temporary return value for Step 12.5.2.
-      // Actual document processing will be integrated in later parts.
-      return {
-        status: "metadata-retrieved",
+      // Step 2: Prepare input for the existing extraction service.
+      const extractionInput = {
         documentId: document.id,
         originalFilename: document.original_filename,
+        storedFilename: document.stored_filename,
+        mimeType: document.mime_type,
+      };
+
+      // Step 3: Extract and clean document text.
+      const extractionResult = await extractDocumentText(extractionInput);
+
+      // Step 4: Log extraction details.
+      logger.info(
+        {
+          jobId: job.id,
+          documentId: document.id,
+          documentType: extractionResult.documentType,
+          characterCount: extractionResult.text.length,
+          pageCount: extractionResult.pageCount,
+        },
+        "Document text extracted successfully",
+      );
+
+
+
+      // Step 5: Return the result to BullMQ.
+      return {
+        status: "text-extracted",
+        documentId: document.id,
+        documentType: extractionResult.documentType,
+        characterCount: extractionResult.text.length,
+        pageCount: extractionResult.pageCount,
       };
     },
 
     {
       connection: redisConnection,
-
       // Process one document at a time for now.
       concurrency: 1,
     },

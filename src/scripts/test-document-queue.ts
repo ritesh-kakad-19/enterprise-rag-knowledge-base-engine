@@ -83,9 +83,18 @@ async function testDocumentQueue(): Promise<void> {
       "Worker result retrieved successfully",
     );
 
-    if (!result || result.status !== "metadata-retrieved") {
-      throw new Error("Unexpected worker result");
+    if (!result || result.status !== "text-extracted") {
+      throw new Error("Document text extraction failed.");
     }
+
+    if (result.characterCount <= 0) {
+      throw new Error("Extracted document text is empty.");
+    }
+
+    logger.info(
+      { result },
+      "Document text extraction result verified",
+    );
 
     logger.info("Document processing queue test passed");
   } catch (error) {
