@@ -83,21 +83,31 @@ async function testDocumentQueue(): Promise<void> {
       "Worker result retrieved successfully",
     );
 
-    if (!result || result.status !== "chunked") {
-      throw new Error("Document chunking failed.");
+    if (!result || result.status !== "embedded") {
+      throw new Error("Document embedding failed.");
     }
 
     if (result.chunkCount <= 0) {
       throw new Error("No document chunks were generated.");
     }
 
+    if (result.embeddingCount !== result.chunkCount) {
+      throw new Error("Embedding count does not match chunk count.");
+    }
+
+    if (result.embeddingDimensions !== 768) {
+      throw new Error("Unexpected embedding dimensions.");
+    }
+
     logger.info(
       {
         documentId: result.documentId,
-        characterCount: result.characterCount,
         chunkCount: result.chunkCount,
+        embeddingCount: result.embeddingCount,
+        embeddingModel: result.embeddingModel,
+        embeddingDimensions: result.embeddingDimensions,
       },
-      "Document chunking result verified",
+      "Document embedding result verified",
     );
 
     logger.info("Document processing queue test passed");

@@ -19,6 +19,8 @@ import { extractDocumentText } from "../documents/extraction/document-extraction
 
 import { chunkDocumentText } from "../documents/chunking/chunking.service.js";
 
+import { embedDocumentChunks } from "../embeddings/document-embedding.service.js";
+
 // Create a worker that listens to the document processing queue.
 export const documentProcessingWorker =
   new Worker<DocumentProcessingJobData>(
@@ -82,26 +84,54 @@ export const documentProcessingWorker =
         );
       }
 
-      // Step 6: Log chunking details.
+      // Step 6: Generate embeddings for all document chunks.
+      const embeddedChunks = await embedDocumentChunks(
+        chunks,
+        document.original_filename,
+      );
+
+      // Step 7: Validate embedding results.
+      if (embeddedChunks.length !== chunks.length) {
+        throw new Error(
+          `Embedding count mismatch for document: ${document.id}`,
+        );
+      }
+
+      // Verify that all generated embeddings have the expected dimensions.
+      for (const embeddedChunk of embeddedChunks) {
+        if (
+          embeddedChunk.embedding.length !==
+          embeddedChunk.embeddingDimensions
+        ) {
+          throw new Error(
+            `Invalid embedding dimensions for chunk ${embeddedChunk.chunkIndex}`,
+          );
+        }
+      }
+
+      // Step 8: Log embedding details.
       logger.info(
         {
           jobId: job.id,
           documentId: document.id,
           totalChunks: chunks.length,
-          chunkSize: chunks.map((chunk) => chunk.characterCount),
-          firstChunkPreview: chunks[0]?.text.slice(0, 100),
+          totalEmbeddings: embeddedChunks.length,
+          embeddingModel: embeddedChunks[0]?.embeddingModel,
+          embeddingDimensions: embeddedChunks[0]?.embeddingDimensions,
         },
-        "Document chunking completed successfully",
+        "Document embeddings generated successfully",
       );
 
-      // Step 7: Return the processing result.
+      // Step 9: Return processing summary to BullMQ.
       return {
-        status: "chunked",
+        status: "embedded",
         documentId: document.id,
         documentType: extractionResult.documentType,
         characterCount: extractionResult.text.length,
-        pageCount: extractionResult.pageCount,
         chunkCount: chunks.length,
+        embeddingCount: embeddedChunks.length,
+        embeddingModel: embeddedChunks[0]?.embeddingModel,
+        embeddingDimensions: embeddedChunks[0]?.embeddingDimensions,
       };
     },
 
