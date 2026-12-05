@@ -21,6 +21,8 @@ import { chunkDocumentText } from "../documents/chunking/chunking.service.js";
 
 import { embedDocumentChunks } from "../embeddings/document-embedding.service.js";
 
+import { storeEmbeddedChunks } from "../embeddings/document-chunk-batch-storage.service.js";
+
 // Create a worker that listens to the document processing queue.
 export const documentProcessingWorker =
   new Worker<DocumentProcessingJobData>(
@@ -122,14 +124,38 @@ export const documentProcessingWorker =
         "Document embeddings generated successfully",
       );
 
-      // Step 9: Return processing summary to BullMQ.
+
+      // Step 9: Store embedded chunks in PostgreSQL.
+      const storedChunks = await storeEmbeddedChunks(embeddedChunks);
+
+      // Step 10: Verify storage result.
+      if (storedChunks.length !== embeddedChunks.length) {
+        throw new Error(
+          `Stored chunk count mismatch for document: ${document.id}`,
+        );
+      }
+
+      // Step 11: Log storage details.
+      logger.info(
+        {
+          jobId: job.id,
+          documentId: document.id,
+          totalChunks: chunks.length,
+          embeddedChunks: embeddedChunks.length,
+          storedChunks: storedChunks.length,
+        },
+        "Document chunks and embeddings stored successfully",
+      );
+
+      // Step 12: Return the completed processing summary.
       return {
-        status: "embedded",
+        status: "stored",
         documentId: document.id,
         documentType: extractionResult.documentType,
         characterCount: extractionResult.text.length,
         chunkCount: chunks.length,
         embeddingCount: embeddedChunks.length,
+        storedChunkCount: storedChunks.length,
         embeddingModel: embeddedChunks[0]?.embeddingModel,
         embeddingDimensions: embeddedChunks[0]?.embeddingDimensions,
       };

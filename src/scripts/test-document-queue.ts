@@ -83,8 +83,8 @@ async function testDocumentQueue(): Promise<void> {
       "Worker result retrieved successfully",
     );
 
-    if (!result || result.status !== "embedded") {
-      throw new Error("Document embedding failed.");
+    if (!result || result.status !== "stored") {
+      throw new Error("Document vector storage failed.");
     }
 
     if (result.chunkCount <= 0) {
@@ -92,7 +92,11 @@ async function testDocumentQueue(): Promise<void> {
     }
 
     if (result.embeddingCount !== result.chunkCount) {
-      throw new Error("Embedding count does not match chunk count.");
+      throw new Error("Embedding count mismatch.");
+    }
+
+    if (result.storedChunkCount !== result.chunkCount) {
+      throw new Error("Stored chunk count mismatch.");
     }
 
     if (result.embeddingDimensions !== 768) {
@@ -104,10 +108,11 @@ async function testDocumentQueue(): Promise<void> {
         documentId: result.documentId,
         chunkCount: result.chunkCount,
         embeddingCount: result.embeddingCount,
+        storedChunkCount: result.storedChunkCount,
         embeddingModel: result.embeddingModel,
         embeddingDimensions: result.embeddingDimensions,
       },
-      "Document embedding result verified",
+      "Document vector storage result verified",
     );
 
     logger.info("Document processing queue test passed");
