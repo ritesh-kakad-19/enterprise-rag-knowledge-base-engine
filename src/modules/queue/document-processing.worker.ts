@@ -13,6 +13,7 @@ import type {
 
 import {
   getDocumentById,
+  updateDocumentProcessingStatus,
 } from "../documents/document.repository.js";
 
 import { extractDocumentText } from "../documents/extraction/document-extraction.service.js";
@@ -31,6 +32,13 @@ export const documentProcessingWorker =
     // This function executes whenever a new job is received.
     async (job) => {
       const { documentId, userId } = job.data;
+
+      // Mark document as processing.
+      await updateDocumentProcessingStatus(
+        documentId,
+        "processing",
+      );
+
       logger.info(
         {
           jobId: job.id,
@@ -39,126 +47,176 @@ export const documentProcessingWorker =
         },
         "Processing document job",
       );
+    
+      try {
+        // Step 1: Retrieve document metadata from PostgreSQL.
+        const document = await getDocumentById(documentId);
 
-      // Step 1: Retrieve document metadata from PostgreSQL.
-      const document = await getDocumentById(documentId);
+        // Stop processing if the document does not exist.
+        if (!document) {
+          throw new Error(
+            `Document not found in database: ${documentId}`,
+          );
+        }
 
-      // Stop processing if the document does not exist.
-      if (!document) {
-        throw new Error(
-          `Document not found in database: ${documentId}`,
+        logger.info(
+          {
+            jobId: job.id,
+            documentId: document.id,
+            originalFilename: document.original_filename,
+            storedFilename: document.stored_filename,
+            mimeType: document.mime_type,
+          },
+          "Document metadata retrieved successfully",
         );
-      }
 
-      logger.info(
-        {
-          jobId: job.id,
+        // Step 2: Prepare input for the existing extraction service.
+        const extractionInput = {
           documentId: document.id,
           originalFilename: document.original_filename,
           storedFilename: document.stored_filename,
           mimeType: document.mime_type,
-        },
-        "Document metadata retrieved successfully",
-      );
+        };
 
-      // Step 2: Prepare input for the existing extraction service.
-      const extractionInput = {
-        documentId: document.id,
-        originalFilename: document.original_filename,
-        storedFilename: document.stored_filename,
-        mimeType: document.mime_type,
-      };
-
-      // Step 3: Extract and clean document text.
-      const extractionResult = await extractDocumentText(extractionInput);
+        // Step 3: Extract and clean document text.
+        const extractionResult = await extractDocumentText(extractionInput);
 
 
-      // Step 4: Split extracted text into smaller chunks.
-      const chunks = chunkDocumentText(
-        extractionResult.text,
-        document.id,
-      );
-
-      // Step 5: Validate the chunking result.
-      if (chunks.length === 0) {
-        throw new Error(
-          `No chunks generated for document: ${document.id}`,
+        // Step 4: Split extracted text into smaller chunks.
+        const chunks = chunkDocumentText(
+          extractionResult.text,
+          document.id,
         );
-      }
 
-      // Step 6: Generate embeddings for all document chunks.
-      const embeddedChunks = await embedDocumentChunks(
-        chunks,
-        document.original_filename,
-      );
-
-      // Step 7: Validate embedding results.
-      if (embeddedChunks.length !== chunks.length) {
-        throw new Error(
-          `Embedding count mismatch for document: ${document.id}`,
-        );
-      }
-
-      // Verify that all generated embeddings have the expected dimensions.
-      for (const embeddedChunk of embeddedChunks) {
-        if (
-          embeddedChunk.embedding.length !==
-          embeddedChunk.embeddingDimensions
-        ) {
+        // Step 5: Validate the chunking result.
+        if (chunks.length === 0) {
           throw new Error(
-            `Invalid embedding dimensions for chunk ${embeddedChunk.chunkIndex}`,
+            `No chunks generated for document: ${document.id}`,
           );
         }
-      }
 
-      // Step 8: Log embedding details.
-      logger.info(
-        {
-          jobId: job.id,
+        // Step 6: Generate embeddings for all document chunks.
+        const embeddedChunks = await embedDocumentChunks(
+          chunks,
+          document.original_filename,
+        );
+
+        // Step 7: Validate embedding results.
+        if (embeddedChunks.length !== chunks.length) {
+          throw new Error(
+            `Embedding count mismatch for document: ${document.id}`,
+          );
+        }
+
+        // Verify that all generated embeddings have the expected dimensions.
+        for (const embeddedChunk of embeddedChunks) {
+          if (
+            embeddedChunk.embedding.length !==
+            embeddedChunk.embeddingDimensions
+          ) {
+            throw new Error(
+              `Invalid embedding dimensions for chunk ${embeddedChunk.chunkIndex}`,
+            );
+          }
+        }
+
+        // Step 8: Log embedding details.
+        logger.info(
+          {
+            jobId: job.id,
+            documentId: document.id,
+            totalChunks: chunks.length,
+            totalEmbeddings: embeddedChunks.length,
+            embeddingModel: embeddedChunks[0]?.embeddingModel,
+            embeddingDimensions: embeddedChunks[0]?.embeddingDimensions,
+          },
+          "Document embeddings generated successfully",
+        );
+
+
+        // Step 9: Store embedded chunks in PostgreSQL.
+        const storedChunks = await storeEmbeddedChunks(embeddedChunks);
+
+        // Step 10: Verify storage result.
+        if (storedChunks.length !== embeddedChunks.length) {
+          throw new Error(
+            `Stored chunk count mismatch for document: ${document.id}`,
+          );
+        }
+
+        // Step 11: Log storage details.
+        logger.info(
+          {
+            jobId: job.id,
+            documentId: document.id,
+            totalChunks: chunks.length,
+            embeddedChunks: embeddedChunks.length,
+            storedChunks: storedChunks.length,
+          },
+          "Document chunks and embeddings stored successfully",
+        );
+
+        // Mark document as completed after successful vector storage.
+        await updateDocumentProcessingStatus(
+          document.id,
+          "completed",
+        );
+
+        logger.info(
+          {
+            jobId: job.id,
+            documentId: document.id,
+          },
+          "Document processing status updated to completed",
+        );
+
+        // Step 12: Return the completed processing summary.
+        return {
+          status: "stored",
           documentId: document.id,
-          totalChunks: chunks.length,
-          totalEmbeddings: embeddedChunks.length,
+          documentType: extractionResult.documentType,
+          characterCount: extractionResult.text.length,
+          chunkCount: chunks.length,
+          embeddingCount: embeddedChunks.length,
+          storedChunkCount: storedChunks.length,
           embeddingModel: embeddedChunks[0]?.embeddingModel,
           embeddingDimensions: embeddedChunks[0]?.embeddingDimensions,
-        },
-        "Document embeddings generated successfully",
-      );
-
-
-      // Step 9: Store embedded chunks in PostgreSQL.
-      const storedChunks = await storeEmbeddedChunks(embeddedChunks);
-
-      // Step 10: Verify storage result.
-      if (storedChunks.length !== embeddedChunks.length) {
-        throw new Error(
-          `Stored chunk count mismatch for document: ${document.id}`,
-        );
+        };
       }
+      catch (error: unknown) {
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : "Unknown document processing error";
 
-      // Step 11: Log storage details.
-      logger.info(
-        {
-          jobId: job.id,
-          documentId: document.id,
-          totalChunks: chunks.length,
-          embeddedChunks: embeddedChunks.length,
-          storedChunks: storedChunks.length,
-        },
-        "Document chunks and embeddings stored successfully",
-      );
+        logger.error(
+          {
+            jobId: job.id,
+            documentId,
+            err: error,
+          },
+          "Document processing failed",
+        );
 
-      // Step 12: Return the completed processing summary.
-      return {
-        status: "stored",
-        documentId: document.id,
-        documentType: extractionResult.documentType,
-        characterCount: extractionResult.text.length,
-        chunkCount: chunks.length,
-        embeddingCount: embeddedChunks.length,
-        storedChunkCount: storedChunks.length,
-        embeddingModel: embeddedChunks[0]?.embeddingModel,
-        embeddingDimensions: embeddedChunks[0]?.embeddingDimensions,
-      };
+        try {
+          await updateDocumentProcessingStatus(
+            documentId,
+            "failed",
+            errorMessage,
+          );
+        } catch (statusError: unknown) {
+          logger.error(
+            {
+              documentId,
+              err: statusError,
+            },
+            "Failed to update document processing status",
+          );
+        }
+
+        // Important: rethrow the error so BullMQ can retry the job.
+        throw error;
+      }
     },
 
     {
