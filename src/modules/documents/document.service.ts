@@ -88,7 +88,8 @@ export const saveDocumentMetadata = async (
         mime_type,
         file_size::text AS file_size,
         status,
-        created_at
+        created_at,
+        BTRIM(content_hash) AS content_hash
       `,
       [
         userId,
