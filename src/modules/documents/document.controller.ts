@@ -8,9 +8,12 @@ import { saveDocumentMetadata } from "./document.service.js";
 
 import {
   findExistingDocumentByContentHash,
+  copyDocumentChunks,
 } from "./document.repository.js";
 
 import { documentProcessingQueue } from "../queue/document-processing.queue.js";
+
+
 
 import type { AuthUser } from "../../middleware/auth.middleware.js";
 
@@ -92,6 +95,7 @@ export const uploadDocument = asyncHandler(
 
     // Step 7: Decide what to do based on existing document status.
     let action: string;
+    let copiedChunks = 0;
 
     if (
       existingDocument.processing_status === "pending" ||
@@ -123,9 +127,23 @@ export const uploadDocument = asyncHandler(
       action = "waiting_for_existing_processing";
 
     } else {
-      // Existing document is already completed.
-      // Chunk and embedding reuse will happen in Step 12.6.4.
-      action = "reuse_existing_embeddings";
+      // Existing document is completed.
+      // Reuse its chunks and embeddings without calling Gemini.
+      copiedChunks = await copyDocumentChunks(
+        existingDocument.id,
+        document.id,
+      );
+
+      action = "existing_embeddings_reused";
+
+      logger.info(
+        {
+          sourceDocumentId: existingDocument.id,
+          targetDocumentId: document.id,
+          copiedChunks,
+        },
+        "Existing document chunks and embeddings reused",
+      );
     }
 
     // Step 8: Return duplicate upload information.
@@ -143,6 +161,7 @@ export const uploadDocument = asyncHandler(
         },
 
         action,
+        copiedChunks,
       },
     });
   },

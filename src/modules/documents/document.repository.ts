@@ -132,3 +132,183 @@ export async function findExistingDocumentByContentHash(
 
   return result.rows[0] ?? null;
 }
+
+
+
+
+
+/**
+ * Copies existing chunks and embeddings from a completed document
+ * to its duplicate document.
+ *
+ * Important:
+ * - Does NOT generate new embeddings.
+ * - Does NOT call Gemini.
+ * - Copies vectors directly inside PostgreSQL.
+ * - Updates the target document status in the same transaction.
+ *
+ * @param sourceDocumentId - ID of the already processed document.
+ * @param targetDocumentId - ID of the duplicate document.
+ * @returns Number of chunks copied.
+ */
+export async function copyDocumentChunks(
+  sourceDocumentId: string,
+  targetDocumentId: string,
+): Promise<number> {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Lock both document records to prevent concurrent modifications.
+    const documentsResult = await client.query<{
+      id: string;
+      user_id: string;
+      content_hash: string;
+      processing_status: DocumentProcessingStatus;
+    }>(
+      `
+        SELECT
+          id,
+          user_id,
+          BTRIM(content_hash) AS content_hash,
+          processing_status
+        FROM documents
+        WHERE id = ANY($1::UUID[])
+        ORDER BY id
+        FOR UPDATE
+      `,
+      [[sourceDocumentId, targetDocumentId]],
+    );
+
+    const sourceDocument = documentsResult.rows.find(
+      (document) => document.id === sourceDocumentId,
+    );
+
+    const targetDocument = documentsResult.rows.find(
+      (document) => document.id === targetDocumentId,
+    );
+
+    // Ensure both documents exist.
+    if (!sourceDocument || !targetDocument) {
+      throw new Error("Source or target document was not found.");
+    }
+
+    // Prevent copying documents belonging to different users.
+    if (
+      sourceDocument.user_id !== targetDocument.user_id ||
+      sourceDocument.content_hash !== targetDocument.content_hash
+    ) {
+      throw new Error(
+        "Cannot copy chunks: documents do not belong to the same user or have different content.",
+      );
+    }
+
+    // Only completed documents can be used as a source.
+    if (sourceDocument.processing_status !== "completed") {
+      throw new Error("Source document is not completed.");
+    }
+
+    // Only pending duplicate documents can receive copied chunks.
+    if (targetDocument.processing_status !== "pending") {
+      throw new Error(
+        `Target document must be pending. Current status: ${targetDocument.processing_status}`,
+      );
+    }
+
+    // Count chunks belonging to the original document.
+    const sourceCountResult = await client.query<{ total: string }>(
+      `
+        SELECT COUNT(*) AS total
+        FROM document_chunks
+        WHERE document_id = $1
+      `,
+      [sourceDocumentId],
+    );
+
+    const sourceChunkCount = Number(sourceCountResult.rows[0]?.total ?? 0);
+
+    if (sourceChunkCount === 0) {
+      throw new Error("Source document has no chunks to copy.");
+    }
+
+    // Ensure the duplicate does not already contain chunks.
+    const targetCountResult = await client.query<{ total: string }>(
+      `
+        SELECT COUNT(*) AS total
+        FROM document_chunks
+        WHERE document_id = $1
+      `,
+      [targetDocumentId],
+    );
+
+    const targetChunkCount = Number(targetCountResult.rows[0]?.total ?? 0);
+
+    if (targetChunkCount > 0) {
+      throw new Error(
+        "Target document already contains chunks. Copy operation cancelled.",
+      );
+    }
+
+    // Copy chunks and their existing embeddings.
+    // PostgreSQL generates new IDs for the copied rows.
+    const copyResult = await client.query(
+      `
+        INSERT INTO document_chunks (
+          document_id,
+          chunk_index,
+          chunk_text,
+          embedding,
+          embedding_model,
+          embedding_dimensions,
+          character_count,
+          start_char,
+          end_char
+        )
+        SELECT
+          $1,
+          chunk_index,
+          chunk_text,
+          embedding,
+          embedding_model,
+          embedding_dimensions,
+          character_count,
+          start_char,
+          end_char
+        FROM document_chunks
+        WHERE document_id = $2
+        ORDER BY chunk_index
+      `,
+      [targetDocumentId, sourceDocumentId],
+    );
+
+    // Verify that every source chunk was copied.
+    if (copyResult.rowCount !== sourceChunkCount) {
+      throw new Error(
+        `Chunk copy mismatch. Expected ${sourceChunkCount}, copied ${copyResult.rowCount}.`,
+      );
+    }
+
+    // Mark the duplicate as completed in the same transaction.
+    await client.query(
+      `
+        UPDATE documents
+        SET
+          processing_status = 'completed',
+          processing_error = NULL,
+          processed_at = NOW()
+        WHERE id = $1
+      `,
+      [targetDocumentId],
+    );
+
+    await client.query("COMMIT");
+
+    return copyResult.rowCount;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
