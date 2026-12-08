@@ -312,3 +312,193 @@ export async function copyDocumentChunks(
     client.release();
   }
 }
+
+
+/**
+ * Copies chunks and embeddings from a completed document
+ * to all its pending duplicate documents.
+ *
+ * This handles duplicates uploaded while the original
+ * document was being processed.
+ *
+ * @param sourceDocumentId - ID of the completed original document.
+ * @returns Number of duplicate documents updated.
+ */
+export async function copyChunksToPendingDuplicates(
+  sourceDocumentId: string,
+): Promise<number> {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Step 1: Lock and retrieve the original document.
+    const sourceResult = await client.query<{
+      id: string;
+      user_id: string;
+      content_hash: string;
+      processing_status: DocumentProcessingStatus;
+    }>(
+      `
+        SELECT
+          id,
+          user_id,
+          BTRIM(content_hash) AS content_hash,
+          processing_status
+        FROM documents
+        WHERE id = $1
+        FOR UPDATE
+      `,
+      [sourceDocumentId],
+    );
+
+    const sourceDocument = sourceResult.rows[0];
+
+    if (!sourceDocument) {
+      throw new Error("Source document was not found.");
+    }
+
+    if (sourceDocument.processing_status !== "completed") {
+      throw new Error("Source document is not completed.");
+    }
+
+    // Step 2: Find all pending duplicates belonging to the same user.
+    const duplicatesResult = await client.query<{
+      id: string;
+    }>(
+      `
+        SELECT id
+        FROM documents
+        WHERE user_id = $1
+          AND BTRIM(content_hash) = $2
+          AND id <> $3
+          AND processing_status = 'pending'
+        ORDER BY created_at
+        FOR UPDATE
+      `,
+      [
+        sourceDocument.user_id,
+        sourceDocument.content_hash,
+        sourceDocument.id,
+      ],
+    );
+
+    if (duplicatesResult.rows.length === 0) {
+      await client.query("COMMIT");
+      return 0;
+    }
+
+    // Step 3: Count original chunks.
+    const sourceCountResult = await client.query<{
+      total: string;
+    }>(
+      `
+        SELECT COUNT(*) AS total
+        FROM document_chunks
+        WHERE document_id = $1
+      `,
+      [sourceDocumentId],
+    );
+
+    const sourceChunkCount = Number(
+      sourceCountResult.rows[0]?.total ?? 0,
+    );
+
+    if (sourceChunkCount === 0) {
+      throw new Error("Source document has no chunks.");
+    }
+
+    let processedDuplicates = 0;
+
+    // Step 4: Copy chunks to each pending duplicate.
+    for (const duplicate of duplicatesResult.rows) {
+
+      // Ensure the duplicate does not already contain chunks.
+      const targetCountResult = await client.query<{
+        total: string;
+      }>(
+        `
+          SELECT COUNT(*) AS total
+          FROM document_chunks
+          WHERE document_id = $1
+        `,
+        [duplicate.id],
+      );
+
+      const targetChunkCount = Number(
+        targetCountResult.rows[0]?.total ?? 0,
+      );
+
+      if (targetChunkCount > 0) {
+        throw new Error(
+          `Duplicate document ${duplicate.id} already contains chunks.`,
+        );
+      }
+
+      // Copy original chunks and existing embeddings.
+      const copyResult = await client.query(
+        `
+          INSERT INTO document_chunks (
+            document_id,
+            chunk_index,
+            chunk_text,
+            embedding,
+            embedding_model,
+            embedding_dimensions,
+            character_count,
+            start_char,
+            end_char
+          )
+          SELECT
+            $1,
+            chunk_index,
+            chunk_text,
+            embedding,
+            embedding_model,
+            embedding_dimensions,
+            character_count,
+            start_char,
+            end_char
+          FROM document_chunks
+          WHERE document_id = $2
+          ORDER BY chunk_index
+        `,
+        [duplicate.id, sourceDocumentId],
+      );
+
+      // Verify that every chunk was copied.
+      if (copyResult.rowCount !== sourceChunkCount) {
+        throw new Error(
+          `Chunk copy mismatch for duplicate ${duplicate.id}.`,
+        );
+      }
+
+      // Mark duplicate as completed.
+      await client.query(
+        `
+          UPDATE documents
+          SET
+            processing_status = 'completed',
+            processing_error = NULL,
+            processed_at = NOW()
+          WHERE id = $1
+        `,
+        [duplicate.id],
+      );
+
+      processedDuplicates++;
+    }
+
+    // Step 5: Commit all duplicate updates.
+    await client.query("COMMIT");
+
+    return processedDuplicates;
+
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+
+  } finally {
+    client.release();
+  }
+}

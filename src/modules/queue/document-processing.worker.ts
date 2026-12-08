@@ -14,6 +14,7 @@ import type {
 import {
   getDocumentById,
   updateDocumentProcessingStatus,
+  copyChunksToPendingDuplicates,
 } from "../documents/document.repository.js";
 
 import { extractDocumentText } from "../documents/extraction/document-extraction.service.js";
@@ -161,6 +162,40 @@ export const documentProcessingWorker =
           document.id,
           "completed",
         );
+
+        // Step 12: Reuse existing chunks for duplicates
+        // uploaded while this document was being processed.
+        try {
+          const processedDuplicates =
+            await copyChunksToPendingDuplicates(document.id);
+
+          if (processedDuplicates > 0) {
+            logger.info(
+              {
+                documentId: document.id,
+                processedDuplicates,
+              },
+              "Pending duplicate documents processed successfully",
+            );
+          } else {
+            logger.info(
+              {
+                documentId: document.id,
+              },
+              "No pending duplicate documents found",
+            );
+          }
+        } catch (error: unknown) {
+          // Do not fail the original document because duplicate copying failed.
+          // The original document is already completed.
+          logger.error(
+            {
+              documentId: document.id,
+              err: error,
+            },
+            "Failed to process pending duplicate documents",
+          );
+        }
 
         logger.info(
           {
