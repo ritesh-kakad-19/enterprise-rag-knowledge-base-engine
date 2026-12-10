@@ -502,3 +502,93 @@ export async function copyChunksToPendingDuplicates(
     client.release();
   }
 }
+
+
+
+/**
+ * Marks pending duplicate documents as failed when their
+ * original document permanently fails processing.
+ *
+ * This function should only be called after BullMQ exhausts
+ * all retry attempts for the original document.
+ */
+export async function markPendingDuplicatesAsFailed(
+  sourceDocumentId: string,
+  errorMessage: string,
+): Promise<number> {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Retrieve the original document.
+    const sourceResult = await client.query<{
+      id: string;
+      user_id: string;
+      content_hash: string;
+      processing_status: DocumentProcessingStatus;
+    }>(
+      `
+      SELECT
+        id,
+        user_id,
+        BTRIM(content_hash) AS content_hash,
+        processing_status
+      FROM documents
+      WHERE id = $1
+      FOR UPDATE
+      `,
+      [sourceDocumentId],
+    );
+
+    const sourceDocument = sourceResult.rows[0];
+
+    if (!sourceDocument) {
+      throw new Error("Source document not found");
+    }
+
+    // Only handle documents that permanently failed.
+    if (sourceDocument.processing_status !== "failed") {
+      throw new Error(
+        "Cannot fail duplicates because source document is not failed",
+      );
+    }
+
+    if (!sourceDocument.content_hash) {
+      throw new Error("Source document content hash is missing");
+    }
+
+    // Mark all pending duplicates belonging to the same user
+    // and having identical content as failed.
+    const updateResult = await client.query(
+      `
+      UPDATE documents
+      SET
+        processing_status = 'failed',
+        processing_error = $1,
+        processed_at = NOW()
+      WHERE
+        user_id = $2
+        AND content_hash = $3
+        AND id <> $4
+        AND processing_status = 'pending'
+      RETURNING id
+      `,
+      [
+        `Original document processing failed: ${errorMessage}`,
+        sourceDocument.user_id,
+        sourceDocument.content_hash,
+        sourceDocument.id,
+      ],
+    );
+
+    await client.query("COMMIT");
+
+    return updateResult.rowCount ?? 0;
+  } catch (error: unknown) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}

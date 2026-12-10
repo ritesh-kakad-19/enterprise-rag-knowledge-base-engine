@@ -15,6 +15,7 @@ import {
   getDocumentById,
   updateDocumentProcessingStatus,
   copyChunksToPendingDuplicates,
+  markPendingDuplicatesAsFailed,
 } from "../documents/document.repository.js";
 
 import { extractDocumentText } from "../documents/extraction/document-extraction.service.js";
@@ -33,23 +34,24 @@ export const documentProcessingWorker =
     // This function executes whenever a new job is received.
     async (job) => {
       const { documentId, userId } = job.data;
-
-      // Mark document as processing.
-      await updateDocumentProcessingStatus(
-        documentId,
-        "processing",
-      );
-
-      logger.info(
-        {
-          jobId: job.id,
-          documentId,
-          userId,
-        },
-        "Processing document job",
-      );
     
       try {
+
+        // Mark document as processing.
+        await updateDocumentProcessingStatus(
+          documentId,
+          "processing",
+        );
+
+        logger.info(
+          {
+            jobId: job.id,
+            documentId,
+            userId,
+          },
+          "Processing document job",
+        );
+
         // Step 1: Retrieve document metadata from PostgreSQL.
         const document = await getDocumentById(documentId);
 
@@ -293,6 +295,47 @@ documentProcessingWorker.on("failed", (job, error) => {
     },
     "Document processing job failed",
   );
+
+  // Ignore events without job information.
+  if (!job) {
+    return;
+  }
+
+  // Get the maximum number of attempts configured for this job.
+  const maxAttempts = job.opts.attempts ?? 1;
+
+  // BullMQ emits the failed event after every failed attempt.
+  // Only handle duplicates after the final attempt.
+  if (job.attemptsMade < maxAttempts) {
+    return;
+  }
+
+  const errorMessage =
+    error.message || "Document processing failed";
+
+  // Mark pending duplicates as failed.
+  void markPendingDuplicatesAsFailed(
+    job.data.documentId,
+    errorMessage,
+  )
+    .then((updatedCount) => {
+      logger.info(
+        {
+          documentId: job.data.documentId,
+          updatedDuplicates: updatedCount,
+        },
+        "Pending duplicate documents marked as failed after final processing attempt",
+      );
+    })
+    .catch((statusError) => {
+      logger.error(
+        {
+          documentId: job.data.documentId,
+          err: statusError,
+        },
+        "Failed to mark pending duplicate documents as failed",
+      );
+    });
 });
 
 // Log worker errors.
