@@ -59,6 +59,13 @@ export const uploadDocument = asyncHandler(
           documentId: document.id,
           userId: authUser.id,
         },
+
+        {
+          // Prevent multiple active jobs for identical content.
+          deduplication: {
+            id: `document-content-${authUser.id}-${document.content_hash}`,
+          },
+        },
       );
 
       logger.info(
@@ -107,6 +114,13 @@ export const uploadDocument = asyncHandler(
         {
           documentId: existingDocument.id,
           userId: authUser.id,
+        },
+
+        {
+          // Use the same deduplication ID for identical content.
+          deduplication: {
+            id: `document-content-${authUser.id}-${existingDocument.content_hash}`,
+          },
         },
       );
 
