@@ -6,6 +6,7 @@ export interface DocumentRecord {
   original_filename: string;
   stored_filename: string;
   mime_type: string;
+  processing_status: DocumentProcessingStatus;
 }
 
 // Represents an existing document with matching content.
@@ -33,7 +34,8 @@ export async function getDocumentById(
         id,
         original_filename,
         stored_filename,
-        mime_type
+        mime_type,
+        processing_status
       FROM documents
       WHERE id = $1
       LIMIT 1
@@ -43,6 +45,9 @@ export async function getDocumentById(
 
   return result.rows[0] ?? null;
 }
+
+
+
 
 // Supported document processing statuses.
 export type DocumentProcessingStatus =
@@ -89,6 +94,38 @@ export async function updateDocumentProcessingStatus(
       `Document not found while updating status: ${documentId}`,
     );
   }
+}
+
+
+
+/**
+ * Atomically claims a document for processing.
+ *
+ * Only documents with pending or failed status can be claimed.
+ * PostgreSQL ensures that only one worker can successfully
+ * update the same document at a time.
+ *
+ * @param documentId - Document UUID.
+ * @returns true if the document was successfully claimed.
+ */
+export async function claimDocumentForProcessing(
+  documentId: string,
+): Promise<boolean> {
+  const result = await pool.query(
+    `
+      UPDATE documents
+      SET
+        processing_status = 'processing',
+        processing_error = NULL,
+        processed_at = NULL
+      WHERE id = $1
+        AND processing_status IN ('pending', 'failed')
+      RETURNING id
+    `,
+    [documentId],
+  );
+
+  return result.rowCount === 1;
 }
 
 
@@ -592,3 +629,6 @@ export async function markPendingDuplicatesAsFailed(
     client.release();
   }
 }
+
+
+

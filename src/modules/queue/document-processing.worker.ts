@@ -14,6 +14,7 @@ import type {
 import {
   getDocumentById,
   updateDocumentProcessingStatus,
+  claimDocumentForProcessing,
   copyChunksToPendingDuplicates,
   markPendingDuplicatesAsFailed,
 } from "../documents/document.repository.js";
@@ -37,11 +38,24 @@ export const documentProcessingWorker =
     
       try {
 
-        // Mark document as processing.
-        await updateDocumentProcessingStatus(
-          documentId,
-          "processing",
-        );
+        // Atomically claim the document.
+        const claimed = await claimDocumentForProcessing(documentId);
+
+        // Stop if another worker already claimed or completed it.
+        if (!claimed) {
+          logger.info(
+            {
+              jobId: job.id,
+              documentId,
+            },
+            "Document could not be claimed. Skipping job.",
+          );
+
+          return {
+            status: "skipped",
+            documentId,
+          };
+        }
 
         logger.info(
           {
@@ -49,17 +63,34 @@ export const documentProcessingWorker =
             documentId,
             userId,
           },
-          "Processing document job",
+          "Document successfully claimed for processing",
         );
 
-        // Step 1: Retrieve document metadata from PostgreSQL.
+
+        // Step 1: Retrieve document metadata.
         const document = await getDocumentById(documentId);
 
-        // Stop processing if the document does not exist.
+        // Stop if the document does not exist.
         if (!document) {
           throw new Error(
             `Document not found in database: ${documentId}`,
           );
+        }
+
+        // Step 2: Prevent unnecessary reprocessing.
+        if (document.processing_status === "completed") {
+          logger.info(
+            {
+              jobId: job.id,
+              documentId,
+            },
+            "Document is already completed. Skipping processing.",
+          );
+
+          return {
+            status: "already_completed",
+            documentId,
+          };
         }
 
         logger.info(
