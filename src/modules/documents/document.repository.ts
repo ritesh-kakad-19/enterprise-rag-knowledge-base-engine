@@ -99,6 +99,77 @@ export async function updateDocumentProcessingStatus(
 
 
 /**
+ * Marks a document as completed only if the worker
+ * still owns the current processing lease.
+ *
+ * @param documentId - Document UUID.
+ * @param processingToken - Token returned when claiming the document.
+ * @returns true if the document was successfully completed.
+ */
+export async function completeDocumentProcessing(
+  documentId: string,
+  processingToken: string,
+): Promise<boolean> {
+  const result = await pool.query(
+    `
+      UPDATE documents
+      SET
+        processing_status = 'completed',
+        processing_error = NULL,
+        processed_at = NOW(),
+        processing_started_at = NULL,
+        processing_token = NULL
+      WHERE id = $1
+        AND processing_status = 'processing'
+        AND processing_token = $2
+        AND processing_started_at > NOW() - INTERVAL '10 minutes'
+      RETURNING id
+    `,
+    [documentId, processingToken],
+  );
+
+  return result.rowCount === 1;
+}
+
+
+
+/**
+ * Marks a document as failed only if the worker
+ * still owns the current processing lease.
+ *
+ * @param documentId - Document UUID.
+ * @param processingToken - Token returned when claiming the document.
+ * @param errorMessage - Reason why document processing failed.
+ * @returns true if the document was successfully marked as failed.
+ */
+export async function failDocumentProcessing(
+  documentId: string,
+  processingToken: string,
+  errorMessage: string,
+): Promise<boolean> {
+  const result = await pool.query(
+    `
+      UPDATE documents
+      SET
+        processing_status = 'failed',
+        processing_error = $3,
+        processed_at = NULL,
+        processing_started_at = NULL,
+        processing_token = NULL
+      WHERE id = $1
+        AND processing_status = 'processing'
+        AND processing_token = $2
+        AND processing_started_at > NOW() - INTERVAL '10 minutes'
+      RETURNING id
+    `,
+    [documentId, processingToken, errorMessage],
+  );
+
+  return result.rowCount === 1;
+}
+
+
+/**
  * Atomically claims a document for processing.
  *
  * Only documents with pending or failed status can be claimed.

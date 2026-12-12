@@ -16,6 +16,8 @@ import {
   updateDocumentProcessingStatus,
   claimDocumentForProcessing,
   renewDocumentProcessingLease,
+  completeDocumentProcessing,
+  failDocumentProcessing,
   copyChunksToPendingDuplicates,
   markPendingDuplicatesAsFailed,
 } from "../documents/document.repository.js";
@@ -97,12 +99,11 @@ export const documentProcessingWorker =
     async (job) => {
       const { documentId, userId } = job.data;
       let heartbeat: DocumentProcessingHeartbeat | undefined;
-
+      let processingToken: string | null = null;
       try {
 
         // Atomically claim the document.
-        const processingToken  = await claimDocumentForProcessing(documentId);
-
+        processingToken = await claimDocumentForProcessing(documentId);
         // Stop if another worker already claimed or completed it.
         if (!processingToken) {
           logger.info(
@@ -271,11 +272,29 @@ export const documentProcessingWorker =
         );
         assertLease();
 
-        // Mark document as completed after successful vector storage.
-        await updateDocumentProcessingStatus(
+        // Mark document as completed only if this worker
+        // still owns the processing lease.
+        const completed = await completeDocumentProcessing(
           document.id,
-          "completed",
+          processingToken,
         );
+
+        // Stop if this worker no longer owns the document.
+        if (!completed) {
+          logger.warn(
+            {
+              jobId: job.id,
+              documentId: document.id,
+            },
+            "Skipping completion because processing lease was lost",
+          );
+
+          return {
+            status: "skipped",
+            documentId: document.id,
+            reason: "processing_lease_lost",
+          };
+        }
 
         // Step 12: Reuse existing chunks for duplicates
         // uploaded while this document was being processed.
@@ -348,18 +367,24 @@ export const documentProcessingWorker =
         );
 
         try {
-
-          if (heartbeat && heartbeat.hasLostLease()) {
+          if (!processingToken) {
             logger.warn(
               { documentId },
-              "Skipping failed-status update because this worker lost the processing lease",
+              "Skipping failed-status update because no processing token was acquired",
             );
           } else {
-            await updateDocumentProcessingStatus(
+            const failed = await failDocumentProcessing(
               documentId,
-              "failed",
+              processingToken,
               errorMessage,
             );
+
+            if (!failed) {
+              logger.warn(
+                { documentId },
+                "Skipping failed-status update because this worker no longer owns the processing lease",
+              );
+            }
           }
         } catch (statusError: unknown) {
           logger.error(
