@@ -110,23 +110,69 @@ export async function updateDocumentProcessingStatus(
  */
 export async function claimDocumentForProcessing(
   documentId: string,
-): Promise<boolean> {
+): Promise<string> {
   const result = await pool.query(
     `
       UPDATE documents
       SET
         processing_status = 'processing',
         processing_error = NULL,
-        processed_at = NULL
+        processed_at = NULL,
+        processing_started_at = NOW(),
+        processing_token = gen_random_uuid()
       WHERE id = $1
-        AND processing_status IN ('pending', 'failed')
-      RETURNING id
+        AND (
+          processing_status IN ('pending', 'failed')
+          OR (
+            processing_status = 'processing'
+            AND (
+              processing_started_at IS NULL
+              OR processing_started_at <= NOW() - INTERVAL '10 minutes'
+            )
+          )
+        )
+      RETURNING processing_token
     `,
     [documentId],
   );
 
+  return result.rows[0]?.processing_token ?? null;
+}
+
+
+
+
+/**
+ * Renews the processing lease for a document.
+ *
+ * Only the worker holding the current processing token
+ * can renew the lease.
+ *
+ * @param documentId - Document UUID.
+ * @param processingToken - Token returned when claiming the document.
+ * @returns true if the lease was renewed, otherwise false.
+ */
+export async function renewDocumentProcessingLease(
+  documentId: string,
+  processingToken: string,
+): Promise<boolean> {
+  const result = await pool.query(
+    `
+      UPDATE documents
+      SET processing_started_at = NOW()
+      WHERE id = $1
+        AND processing_status = 'processing'
+        AND processing_token = $2
+      RETURNING id
+    `,
+    [documentId, processingToken],
+  );
+
   return result.rowCount === 1;
 }
+
+
+
 
 
 /**

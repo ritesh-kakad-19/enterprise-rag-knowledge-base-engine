@@ -15,6 +15,7 @@ import {
   getDocumentById,
   updateDocumentProcessingStatus,
   claimDocumentForProcessing,
+  renewDocumentProcessingLease,
   copyChunksToPendingDuplicates,
   markPendingDuplicatesAsFailed,
 } from "../documents/document.repository.js";
@@ -27,6 +28,66 @@ import { embedDocumentChunks } from "../embeddings/document-embedding.service.js
 
 import { storeEmbeddedChunks } from "../embeddings/document-chunk-batch-storage.service.js";
 
+
+const HEARTBEAT_INTERVAL_MS = 3 * 60 * 1000;
+
+type DocumentProcessingHeartbeat = {
+  hasLostLease: () => boolean;
+  stop: () => void;
+};
+
+function startDocumentProcessingHeartbeat(
+  documentId: string,
+  processingToken: string,
+): DocumentProcessingHeartbeat {
+  let leaseLost = false;
+  let heartbeatInProgress = false;
+
+  const timer = setInterval(async () => {
+    // Prevent overlapping heartbeat requests.
+    if (heartbeatInProgress || leaseLost) {
+      return;
+    }
+
+    heartbeatInProgress = true;
+
+    try {
+      const renewed = await renewDocumentProcessingLease(
+        documentId,
+        processingToken,
+      );
+
+      if (!renewed) {
+        leaseLost = true;
+
+        logger.error(
+          { documentId },
+          "Document processing lease lost",
+        );
+      }
+    } catch (error: unknown) {
+      leaseLost = true;
+
+      logger.error(
+        { documentId, err: error },
+        "Failed to renew document processing lease",
+      );
+    } finally {
+      heartbeatInProgress = false;
+    }
+  }, HEARTBEAT_INTERVAL_MS);
+
+  return {
+    hasLostLease: () => leaseLost,
+
+    stop: () => {
+      clearInterval(timer);
+    },
+  };
+}
+
+
+
 // Create a worker that listens to the document processing queue.
 export const documentProcessingWorker =
   new Worker<DocumentProcessingJobData>(
@@ -35,14 +96,15 @@ export const documentProcessingWorker =
     // This function executes whenever a new job is received.
     async (job) => {
       const { documentId, userId } = job.data;
-    
+      let heartbeat: DocumentProcessingHeartbeat | undefined;
+
       try {
 
         // Atomically claim the document.
-        const claimed = await claimDocumentForProcessing(documentId);
+        const processingToken  = await claimDocumentForProcessing(documentId);
 
         // Stop if another worker already claimed or completed it.
-        if (!claimed) {
+        if (!processingToken) {
           logger.info(
             {
               jobId: job.id,
@@ -57,6 +119,20 @@ export const documentProcessingWorker =
           };
         }
 
+        heartbeat = startDocumentProcessingHeartbeat(
+          documentId,
+          processingToken,
+        );
+
+        // Check lease ownership at safe points after asynchronous work.
+        const assertLease = (): void => {
+          if (heartbeat?.hasLostLease()) {
+            throw new Error(
+              `Lost processing lease for document: ${documentId}`,
+            );
+          }
+        };
+
         logger.info(
           {
             jobId: job.id,
@@ -69,6 +145,7 @@ export const documentProcessingWorker =
 
         // Step 1: Retrieve document metadata.
         const document = await getDocumentById(documentId);
+        assertLease();
 
         // Stop if the document does not exist.
         if (!document) {
@@ -77,21 +154,21 @@ export const documentProcessingWorker =
           );
         }
 
-        // Step 2: Prevent unnecessary reprocessing.
-        if (document.processing_status === "completed") {
-          logger.info(
-            {
-              jobId: job.id,
-              documentId,
-            },
-            "Document is already completed. Skipping processing.",
-          );
+        // // Step 2: Prevent unnecessary reprocessing.
+        // if (document.processing_status === "completed") {
+        //   logger.info(
+        //     {
+        //       jobId: job.id,
+        //       documentId,
+        //     },
+        //     "Document is already completed. Skipping processing.",
+        //   );
 
-          return {
-            status: "already_completed",
-            documentId,
-          };
-        }
+        //   return {
+        //     status: "already_completed",
+        //     documentId,
+        //   };
+        // }
 
         logger.info(
           {
@@ -114,6 +191,7 @@ export const documentProcessingWorker =
 
         // Step 3: Extract and clean document text.
         const extractionResult = await extractDocumentText(extractionInput);
+        assertLease();
 
 
         // Step 4: Split extracted text into smaller chunks.
@@ -134,6 +212,7 @@ export const documentProcessingWorker =
           chunks,
           document.original_filename,
         );
+        assertLease();
 
         // Step 7: Validate embedding results.
         if (embeddedChunks.length !== chunks.length) {
@@ -166,10 +245,11 @@ export const documentProcessingWorker =
           },
           "Document embeddings generated successfully",
         );
-
+        assertLease();
 
         // Step 9: Store embedded chunks in PostgreSQL.
-        const storedChunks = await storeEmbeddedChunks(embeddedChunks);
+        const storedChunks = await storeEmbeddedChunks(embeddedChunks,processingToken,);
+        assertLease();
 
         // Step 10: Verify storage result.
         if (storedChunks.length !== embeddedChunks.length) {
@@ -189,6 +269,7 @@ export const documentProcessingWorker =
           },
           "Document chunks and embeddings stored successfully",
         );
+        assertLease();
 
         // Mark document as completed after successful vector storage.
         await updateDocumentProcessingStatus(
@@ -267,11 +348,19 @@ export const documentProcessingWorker =
         );
 
         try {
-          await updateDocumentProcessingStatus(
-            documentId,
-            "failed",
-            errorMessage,
-          );
+
+          if (heartbeat && heartbeat.hasLostLease()) {
+            logger.warn(
+              { documentId },
+              "Skipping failed-status update because this worker lost the processing lease",
+            );
+          } else {
+            await updateDocumentProcessingStatus(
+              documentId,
+              "failed",
+              errorMessage,
+            );
+          }
         } catch (statusError: unknown) {
           logger.error(
             {
@@ -285,6 +374,12 @@ export const documentProcessingWorker =
         // Important: rethrow the error so BullMQ can retry the job.
         throw error;
       }
+
+      finally {
+        heartbeat?.stop();
+      }
+
+
     },
 
     {

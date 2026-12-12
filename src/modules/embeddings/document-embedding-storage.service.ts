@@ -33,6 +33,7 @@ export interface DocumentEmbeddingStorageResult {
  */
 export async function embedAndStoreDocumentChunks(
   chunks: DocumentChunk[],
+  processingToken: string,
   documentTitle?: string,
 ): Promise<DocumentEmbeddingStorageResult> {
   // Validate input.
@@ -96,7 +97,7 @@ export async function embedAndStoreDocumentChunks(
      * The storage service uses a transaction.
      */
     const storedChunks = await storeEmbeddedChunks(
-      embeddedChunks,
+      embeddedChunks, processingToken,
     );
 
     // Verify that every embedded chunk was stored.

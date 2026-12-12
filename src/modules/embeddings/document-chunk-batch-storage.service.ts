@@ -19,10 +19,15 @@ import { toPgVectorLiteral } from "./vector.utils.js";
  */
 export async function storeEmbeddedChunks(
   chunks: EmbeddedDocumentChunk[],
+  processingToken: string,
 ): Promise<StoredDocumentChunk[]> {
   // A batch must contain at least one chunk.
   if (!Array.isArray(chunks) || chunks.length === 0) {
     throw new Error("At least one embedded chunk is required.");
+  }
+
+  if (!processingToken || processingToken.trim().length === 0) {
+    throw new Error("A valid document processing token is required.");
   }
 
   const documentId = chunks[0].documentId;
@@ -103,6 +108,34 @@ export async function storeEmbeddedChunks(
   try {
     // Start transaction.
     await client.query("BEGIN");
+
+    /*
+     * Lock the document row and verify that this worker still owns it.
+     *
+     * FOR UPDATE prevents another worker from reclaiming the document
+     * (and changing its processing token) until this transaction ends.
+     *
+     * The lease timestamp check also rejects a token whose lease has
+     * already expired, even if another worker has not reclaimed it yet.
+     */
+    const ownershipResult = await client.query(
+      `
+        SELECT id
+        FROM documents
+        WHERE id = $1
+          AND processing_status = 'processing'
+          AND processing_token = $2
+          AND processing_started_at > NOW() - INTERVAL '10 minutes'
+        FOR UPDATE
+      `,
+      [documentId, processingToken],
+    );
+
+    if (ownershipResult.rowCount !== 1) {
+      throw new Error(
+        `Cannot store chunks: processing lease is no longer valid for document ${documentId}.`,
+      );
+    }
 
     const insertQuery = `
       INSERT INTO document_chunks (
