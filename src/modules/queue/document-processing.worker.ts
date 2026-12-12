@@ -13,7 +13,6 @@ import type {
 
 import {
   getDocumentById,
-  updateDocumentProcessingStatus,
   claimDocumentForProcessing,
   renewDocumentProcessingLease,
   completeDocumentProcessing,
@@ -296,6 +295,11 @@ export const documentProcessingWorker =
           };
         }
 
+        // Processing is complete. Stop the heartbeat because
+        // the processing token has been cleared from the database.
+        heartbeat.stop();
+        heartbeat = undefined;
+
         // Step 12: Reuse existing chunks for duplicates
         // uploaded while this document was being processed.
         try {
@@ -371,6 +375,11 @@ export const documentProcessingWorker =
             logger.warn(
               { documentId },
               "Skipping failed-status update because no processing token was acquired",
+            );
+          } else if (heartbeat?.hasLostLease()) {
+            logger.warn(
+              { documentId },
+              "Skipping failed-status update because this worker has lost its processing lease",
             );
           } else {
             const failed = await failDocumentProcessing(
