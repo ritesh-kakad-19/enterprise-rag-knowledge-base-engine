@@ -162,7 +162,7 @@ export async function failDocumentProcessing(
         AND processing_started_at > NOW() - INTERVAL '10 minutes'
       RETURNING id
     `,
-    [documentId, processingToken, errorMessage],
+    [documentId, processingToken, errorMessage.slice(0, 2000)],
   );
 
   return result.rowCount === 1;
@@ -181,7 +181,7 @@ export async function failDocumentProcessing(
  */
 export async function claimDocumentForProcessing(
   documentId: string,
-): Promise<string> {
+): Promise<string | null> {
   const result = await pool.query(
     `
       UPDATE documents
@@ -234,6 +234,7 @@ export async function renewDocumentProcessingLease(
       WHERE id = $1
         AND processing_status = 'processing'
         AND processing_token = $2
+        AND processing_started_at > NOW() - INTERVAL '10 minutes'
       RETURNING id
     `,
     [documentId, processingToken],
