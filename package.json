@@ -32,7 +32,8 @@
     "test:document-repository": "tsx src/scripts/test-document-repository.ts",
     "test:document-deduplication": "tsx src/scripts/test-document-deduplication.ts",
     "test:bullmq-deduplication": "tsx src/scripts/test-bullmq-deduplication.ts",
-    "test:document-processing-lease": "tsx src/scripts/test-document-processing-lease.ts"
+    "test:document-processing-lease": "tsx src/scripts/test-document-processing-lease.ts",
+    "test:bullmq-retry": "tsx src/scripts/test-bullmq-retry.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
