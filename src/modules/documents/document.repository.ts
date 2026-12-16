@@ -721,10 +721,12 @@ export async function markPendingDuplicatesAsFailed(
       SET
         processing_status = 'failed',
         processing_error = $1,
-        processed_at = NOW()
+        processed_at = NULL,
+        processing_started_at = NULL,
+        processing_token = NULL
       WHERE
         user_id = $2
-        AND content_hash = $3
+        AND BTRIM(content_hash) = $3
         AND id <> $4
         AND processing_status = 'pending'
       RETURNING id
@@ -740,9 +742,11 @@ export async function markPendingDuplicatesAsFailed(
     await client.query("COMMIT");
 
     return updateResult.rowCount ?? 0;
+
   } catch (error: unknown) {
     await client.query("ROLLBACK");
     throw error;
+    
   } finally {
     client.release();
   }

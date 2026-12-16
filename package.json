@@ -33,7 +33,11 @@
     "test:document-deduplication": "tsx src/scripts/test-document-deduplication.ts",
     "test:bullmq-deduplication": "tsx src/scripts/test-bullmq-deduplication.ts",
     "test:document-processing-lease": "tsx src/scripts/test-document-processing-lease.ts",
-    "test:bullmq-retry": "tsx src/scripts/test-bullmq-retry.ts"
+    "test:bullmq-retry": "tsx src/scripts/test-bullmq-retry.ts",
+    "test:bullmq-max-retry": "tsx src/scripts/test-bullmq-max-retry.ts",
+    "test:final-failure-handling": "tsx src/scripts/test-final-failure-handling.ts",
+    "test:bullmq-recovery": "tsx src/scripts/test-bullmq-recovery.ts",
+    "test:redis-recovery": "tsx src/scripts/test-redis-connection-recovery.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
