@@ -4,6 +4,12 @@ import type { SemanticSearchResult } from "../embeddings/semantic-search.types.j
  * Input received by the RAG pipeline.
  */
 export interface RagInput {
+
+  /**
+   * Authenticated user's ID.
+   */
+  userId: string;
+  
   /**
    * User's question.
    */

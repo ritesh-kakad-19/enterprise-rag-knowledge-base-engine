@@ -17,6 +17,11 @@ import type {
 export interface VectorSearchInput {
   queryEmbedding: number[];
 
+   /**
+   * Authenticated user's ID.
+   */
+  userId: string;
+
   /**
    * Number of chunks to retrieve.
    */
@@ -72,24 +77,29 @@ export async function searchSimilarChunks(
   const queryVector = toPgVectorLiteral(input.queryEmbedding);
 
   const query = `
-    SELECT
-      id,
-      document_id,
-      chunk_index,
-      chunk_text AS text,
-      embedding_model,
-      embedding <=> $1::vector AS distance
-    FROM document_chunks
-    WHERE
-      ($3::uuid IS NULL OR document_id = $3::uuid)
-    ORDER BY embedding <=> $1::vector ASC
-    LIMIT $2;
-  `;
+  SELECT
+    dc.id,
+    dc.document_id,
+    dc.chunk_index,
+    dc.chunk_text AS text,
+    dc.embedding_model,
+    dc.embedding <=> $1::vector AS distance
+  FROM document_chunks dc
+  INNER JOIN documents d
+    ON d.id = dc.document_id
+  WHERE
+    d.user_id = $3::uuid
+    AND d.processing_status = 'completed'
+    AND ($4::uuid IS NULL OR dc.document_id = $4::uuid)
+  ORDER BY dc.embedding <=> $1::vector ASC
+  LIMIT $2;
+`;
 
   try {
     const result = await pool.query<SemanticSearchRow>(query, [
       queryVector,
       topK,
+      input.userId,
       input.documentId ?? null,
     ]);
 

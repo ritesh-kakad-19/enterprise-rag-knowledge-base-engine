@@ -56,6 +56,7 @@ export async function generateRagResponse(
      * and performs vector similarity search.
      */
     const searchResults = await semanticSearch({
+      userId: input.userId,
       query,
       topK: input.topK,
       documentId: input.documentId,

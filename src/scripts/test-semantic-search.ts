@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { semanticSearch } from "../modules/embeddings/semantic-search.service.js";
 import { semanticSearchConfig } from "../config/semantic-search.js";
 import logger from "../utils/logger.js";
+import pool from "../config/database.js";
 
 async function testSemanticSearch(): Promise<void> {
   try {
@@ -19,6 +20,8 @@ async function testSemanticSearch(): Promise<void> {
 
     const query = process.argv.slice(3).join(" ");
 
+    let userId = process.env.TEST_USER_ID;
+
     // Validate test input.
     assert.ok(
       query.trim().length > 0,
@@ -31,14 +34,35 @@ async function testSemanticSearch(): Promise<void> {
 
     if (documentId) {
       console.log("Document ID:", documentId);
+      const documentResult = await pool.query<{ user_id: string }>(
+        `
+    SELECT user_id
+    FROM documents
+    WHERE id = $1::uuid
+    `,
+        [documentId],
+      );
+
+      assert.ok(
+        documentResult.rows.length > 0,
+        "Document does not exist.",
+      );
+
+      userId = documentResult.rows[0].user_id;
     } else {
       console.log("Searching across all stored documents.");
     }
+
+    assert.ok(
+      userId,
+      "User ID not found. Provide TEST_USER_ID when searching without a document ID.",
+    );
 
     console.log("Requested results:", semanticSearchConfig.topK);
 
     // Step 1: Execute the complete semantic search service.
     const results = await semanticSearch({
+      userId,
       query,
       topK: semanticSearchConfig.topK,
       documentId,
@@ -125,3 +149,4 @@ async function testSemanticSearch(): Promise<void> {
 }
 
 await testSemanticSearch();
+await pool.end();

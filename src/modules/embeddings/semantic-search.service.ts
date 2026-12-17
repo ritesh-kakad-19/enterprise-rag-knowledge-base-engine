@@ -49,6 +49,7 @@ export async function semanticSearch(
     // Step 2: Search PostgreSQL using the query embedding.
     const results = await searchSimilarChunks({
       queryEmbedding: queryEmbedding.values,
+      userId: input.userId,
       topK: input.topK,
       documentId: input.documentId,
     });

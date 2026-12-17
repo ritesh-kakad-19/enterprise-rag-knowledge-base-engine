@@ -2,6 +2,12 @@
  * Input provided to the semantic search service.
  */
 export interface SemanticSearchInput {
+
+  /**
+   * Authenticated user's ID.
+   */
+  userId: string;
+  
   /**
    * User's natural language question.
    */

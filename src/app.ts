@@ -3,6 +3,7 @@ import logger from "./utils/logger.js";
 import {errorHandler, notFoundHandler} from "./middleware/error.middleware.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import documentRoutes from "./modules/documents/document.routes.js";
+import ragRoutes from "./modules/rag/rag.routes.js";
 
 // Create an Express application instance.
 const app = express();
@@ -45,6 +46,9 @@ app.use("/api/v1/auth", authRoutes);
 
 // Document routes
 app.use("/api/v1/documents", documentRoutes);
+
+// RAG routes
+app.use("/api/v1/rag", ragRoutes);
 
 // Handle all unknown routes.
 app.use(notFoundHandler);

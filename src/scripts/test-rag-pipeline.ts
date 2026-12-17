@@ -52,9 +52,9 @@ async function main(): Promise<void> {
    * Step 1:
    * Verify that the document exists.
    */
-  const documentResult = await pool.query<{ id: string }>(
+  const documentResult = await pool.query<{ id: string; user_id: string; }>(
     `
-    SELECT id
+    SELECT id, user_id
     FROM documents
     WHERE id = $1::uuid
     `,
@@ -99,6 +99,7 @@ async function main(): Promise<void> {
   console.log("\nStarting complete RAG pipeline...\n");
 
   const response = await generateRagResponse({
+    userId: documentResult.rows[0].user_id,
     query,
     documentId,
     topK: 5,
