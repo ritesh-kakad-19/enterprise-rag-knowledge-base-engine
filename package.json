@@ -37,7 +37,8 @@
     "test:bullmq-max-retry": "tsx src/scripts/test-bullmq-max-retry.ts",
     "test:final-failure-handling": "tsx src/scripts/test-final-failure-handling.ts",
     "test:bullmq-recovery": "tsx src/scripts/test-bullmq-recovery.ts",
-    "test:redis-recovery": "tsx src/scripts/test-redis-connection-recovery.ts"
+    "test:redis-recovery": "tsx src/scripts/test-redis-connection-recovery.ts",
+    "test:queue-reliability": "npm run test:bullmq-retry && npm run test:bullmq-max-retry && npm run test:final-failure-handling && npm run test:bullmq-recovery && npm run test:redis-recovery"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

@@ -22,6 +22,8 @@ const queueEvents = new QueueEvents(QUEUE_NAME, {
 let workerAStarted = false;
 let workerBProcessed = false;
 
+let workerB: Worker | undefined;
+
 let resolveWorkerAStarted!: () => void;
 
 const workerAStartedPromise = new Promise<void>((resolve) => {
@@ -55,46 +57,18 @@ const workerA = new Worker(
   },
 );
 
-// Worker B recovers and processes the stalled job.
-const workerB = new Worker(
-  QUEUE_NAME,
-  async (job) => {
-    console.log("\n========== WORKER B ==========");
-    console.log("Job ID:", job.id);
-    console.log("Job data:", job.data);
-    console.log("Worker B recovered the job.");
-
-    workerBProcessed = true;
-
-    console.log("Worker B is processing the job...");
-    console.log("Worker B completed the job successfully.");
-
-    return {
-      status: "recovered",
-      jobId: job.id,
-    };
-  },
-  {
-    connection: redisConnection,
-    concurrency: 1,
-    lockDuration: 3000,
-    stalledInterval: 1000,
-    maxStalledCount: 1,
-  },
-);
-
 async function runTest(): Promise<void> {
   try {
     console.log("Starting BullMQ queue recovery test...");
 
+    // Start only Worker A initially.
     await Promise.all([
       queue.waitUntilReady(),
       queueEvents.waitUntilReady(),
       workerA.waitUntilReady(),
-      workerB.waitUntilReady(),
     ]);
 
-    console.log("\nAll queue components are ready.");
+    console.log("\nAll initial queue components are ready.");
 
     // Add a job to the temporary queue.
     const job = await queue.add(
@@ -113,15 +87,23 @@ async function runTest(): Promise<void> {
     console.log("Job ID:", job.id);
 
     // Wait until Worker A receives the job.
-    await Promise.race([
-      workerAStartedPromise,
-      new Promise<never>((_, reject) => {
-        setTimeout(
-          () => reject(new Error("Worker A did not receive the job")),
-          10000,
-        );
-      }),
-    ]);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+      await Promise.race([
+        workerAStartedPromise,
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("Worker A did not receive the job")),
+            10000,
+          );
+        }),
+      ]);
+    } finally {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+    }
 
     assert.equal(workerAStarted, true);
 
@@ -133,6 +115,37 @@ async function runTest(): Promise<void> {
     await workerA.close(true);
 
     console.log("Worker A stopped.");
+
+    // Start Worker B only after Worker A has stopped.
+    // Worker B will recover the stalled job.
+    workerB = new Worker(
+      QUEUE_NAME,
+      async (job) => {
+        console.log("\n========== WORKER B ==========");
+        console.log("Job ID:", job.id);
+        console.log("Job data:", job.data);
+        console.log("Worker B recovered the job.");
+
+        workerBProcessed = true;
+
+        console.log("Worker B is processing the job...");
+        console.log("Worker B completed the job successfully.");
+
+        return {
+          status: "recovered",
+          jobId: job.id,
+        };
+      },
+      {
+        connection: redisConnection,
+        concurrency: 1,
+        lockDuration: 3000,
+        stalledInterval: 1000,
+        maxStalledCount: 1,
+      },
+    );
+
+    await workerB.waitUntilReady();
 
     // Worker B should recover the stalled job after its lock expires.
     console.log("\nWaiting for Worker B to recover the stalled job...");
@@ -162,11 +175,14 @@ async function runTest(): Promise<void> {
     process.exitCode = 1;
   } finally {
     await workerA.close(true).catch(() => {});
-    await workerB.close(true).catch(() => {});
+    await workerB?.close(true).catch(() => {});
     await queueEvents.close().catch(() => {});
 
     await queue.obliterate({ force: true }).catch(() => {});
     await queue.close().catch(() => {});
+
+    // Close the shared Redis connection.
+    await redisConnection.quit();
 
     console.log("\nTemporary recovery test queue cleaned up.");
   }

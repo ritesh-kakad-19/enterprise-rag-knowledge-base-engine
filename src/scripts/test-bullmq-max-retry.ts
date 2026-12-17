@@ -170,6 +170,10 @@ async function runTest(): Promise<void> {
     await queue.obliterate({ force: true });
     await queue.close();
 
+    // Close the shared Redis connection.
+    await redisConnection.quit();
+
+
     console.log("\nTemporary test queue cleaned up.");
   }
 }
