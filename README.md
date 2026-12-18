@@ -8,11 +8,11 @@
 <p><strong>A TypeScript backend for uploading knowledge documents, processing them asynchronously, and answering questions with retrieval-augmented generation (RAG).</strong></p>
 
 <p>
-  <a href="https://github.com/ritesh-kadak-19/enterprise-rag-knowledge-base-engine">
-    <img alt="GitHub stars" src="https://shieldcn.dev/github/stars/ritesh-kadak-19/enterprise-rag-knowledge-base-engine.svg?variant=secondary" />
+  <a href="https://github.com/ritesh-kakad-19/enterprise-rag-knowledge-base-engine">
+    <img alt="GitHub stars" src="https://shieldcn.dev/github/stars/ritesh-kakad-19/enterprise-rag-knowledge-base-engine.svg?variant=secondary" />
   </a>
-  <a href="https://github.com/ritesh-kadak-19/enterprise-rag-knowledge-base-engine/commits">
-    <img alt="Last commit" src="https://shieldcn.dev/github/last-commit/ritesh-kadak-19/enterprise-rag-knowledge-base-engine.svg?variant=secondary" />
+  <a href="https://github.com/ritesh-kakad-19/enterprise-rag-knowledge-base-engine/commits">
+    <img alt="Last commit" src="https://shieldcn.dev/github/last-commit/ritesh-kakad-19/enterprise-rag-knowledge-base-engine.svg?variant=secondary" />
   </a>
   <a href="https://www.typescriptlang.org/">
     <img alt="TypeScript" src="https://shieldcn.dev/badge/language-TypeScript-3178C6.svg?logo=typescript&logoColor=white" />
@@ -28,6 +28,21 @@
 </div>
 
 ---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Key Features](#key-features)
+- [Technology Stack](#technology-stack)
+- [System Architecture & Workflow](#system-architecture--workflow)
+- [Project Folder Structure](#project-folder-structure)
+- [Installation & Setup](#installation--setup)
+- [Environment Variables](#environment-variables)
+- [API Documentation](#api-documentation)
+- [API Testing with Postman](#api-testing-with-postman)
+- [Testing](#testing)
+- [Operational Notes](#operational-notes)
+- [License](#license)
 
 ## Overview
 
@@ -178,7 +193,7 @@ Background Worker (separate process)
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/ritesh-kadak-19/enterprise-rag-knowledge-base-engine.git
+git clone https://github.com/ritesh-kakad-19/enterprise-rag-knowledge-base-engine.git
 cd enterprise-rag-knowledge-base-engine
 ```
 
@@ -300,7 +315,7 @@ Registers a new user.
 **Request body**
 ```json
 {
-  "name": "Ritesh Kadak",
+  "name": "Ritesh Kakad",
   "email": "ritesh@example.com",
   "password": "StrongPassword123"
 }
@@ -314,7 +329,7 @@ Registers a new user.
   "data": {
     "user": {
       "id": "uuid",
-      "name": "Ritesh Kadak",
+      "name": "Ritesh Kakad",
       "email": "ritesh@example.com",
       "role": "member",
       "created_at": "2026-01-01T00:00:00.000Z"
@@ -342,7 +357,7 @@ Authenticates a user and returns a JWT access token.
   "data": {
     "user": {
       "id": "uuid",
-      "name": "Ritesh Kadak",
+      "name": "Ritesh Kakad",
       "email": "ritesh@example.com",
       "role": "member",
       "created_at": "2026-01-01T00:00:00.000Z"
@@ -495,6 +510,73 @@ curl -X POST "http://localhost:5000/api/v1/rag/query" \
   }
 }
 ```
+
+## API Testing with Postman
+
+You can test the API manually with Postman (or a similar REST client).
+
+### 1. Create a Postman environment
+- Create an environment (e.g., `RAG Local`) with:
+  - `baseUrl` = `http://localhost:5000`
+  - `token` = *(leave empty initially)*
+
+### 2. Verify the server is running
+- **Method:** `GET`
+- **URL:** `{{baseUrl}}/health`
+- Expected: `200 OK` with a JSON health response.
+
+### 3. Register and log in
+- **Register:** `POST {{baseUrl}}/api/v1/auth/register`
+  - Body (raw JSON):
+    ```json
+    {
+      "name": "Test User",
+      "email": "test@example.com",
+      "password": "StrongPassword123"
+    }
+    ```
+- **Login:** `POST {{baseUrl}}/api/v1/auth/login`
+  - Body (raw JSON):
+    ```json
+    {
+      "email": "test@example.com",
+      "password": "StrongPassword123"
+    }
+    ```
+- Copy `data.accessToken` from the login response into your Postman environment `token` variable.
+
+### 4. Test protected endpoints
+For protected routes, set the Authorization header:
+- **Type:** Bearer Token
+- **Token:** `{{token}}`
+
+Recommended checks:
+- `GET {{baseUrl}}/api/v1/auth/me` (should return authenticated user details)
+- `GET {{baseUrl}}/api/v1/auth/admin` (requires an admin-role user)
+
+### 5. Upload a document (multipart/form-data)
+- **Method:** `POST`
+- **URL:** `{{baseUrl}}/api/v1/documents/upload`
+- **Authorization:** Bearer `{{token}}`
+- **Body:** `form-data`
+  - Key: `document` (type: **File**)
+  - Value: select a `.pdf`, `.docx`, or `.txt` file
+- Expected: `202 Accepted` with upload/processing metadata (or duplicate-handling metadata).
+
+> Make sure the worker is running (`npm run worker:documents`) so queued documents are processed.
+
+### 6. Query the RAG endpoint
+- **Method:** `POST`
+- **URL:** `{{baseUrl}}/api/v1/rag/query`
+- **Authorization:** Bearer `{{token}}`
+- **Body** (raw JSON):
+  ```json
+  {
+    "query": "What is this document about?",
+    "topK": 5
+  }
+  ```
+- Optional: add `"documentId": "<document-uuid>"` to limit search to one document.
 
 ## Testing
 
