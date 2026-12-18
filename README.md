@@ -155,8 +155,7 @@ Background Worker (separate process)
 ```text
 .
 ├── database/
-│   └── migrations/                 # SQL migrations (users, documents, chunks, pgvector/HNSW, processing fields)
-├── documentation/                  # Internal project notes/documentation assets
+│   └── migrations/                 # SQL migrations (users, documents, chunks, pgvector/HNSW, processing fields)               # 
 ├── src/
 │   ├── app.ts                      # Express app setup and route mounting
 │   ├── server.ts                   # Server bootstrap
@@ -174,7 +173,6 @@ Background Worker (separate process)
 │       └── document-processing.worker.ts  # Worker process entrypoint
 ├── storage/
 │   └── uploads/                    # Uploaded document files (runtime storage)
-├── tests/                          # Test folder (project workspace)
 ├── docker-compose.yml              # PostgreSQL (pgvector) + Redis services
 ├── .env.example                    # Example environment configuration
 ├── package.json
